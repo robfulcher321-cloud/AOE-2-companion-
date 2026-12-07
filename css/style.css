@@ -826,3 +826,34 @@ body.sg-open { overflow: hidden; }
 .sg-wifi-h { display: block; margin: 8px 0 4px; }
 .sg-online-qr summary { list-style: none; }
 .sg-online-qr summary::-webkit-details-marker { display: none; }
+
+/* Build 67: build bar, army strip, attack warnings */
+.sg-help-btn { width: 32px; height: 32px; flex: none; margin-left: auto; border: 1px solid #8a5d1c; border-radius: 50%; background: #2a1a0b; color: #ffe9a8; font: inherit; font-weight: 800; cursor: pointer; }
+.sg-dock-head .sg-plots + .sg-help-btn { margin-left: 0; }
+.sg-dock-head .sg-plots { margin-left: auto; font-size: .8rem; color: #cdb98a; }
+.sg-opt-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-army { position: absolute; left: 76px; bottom: 8px; z-index: 2; display: grid; gap: 2px; max-width: calc(100% - 230px); padding: 3px 7px; border-radius: 10px; background: rgb(30 18 8 / .78); border: 1px solid #6b4a1a; font-size: .72rem; color: #f4e6c2; overflow: hidden; }
+.sg-army[hidden] { display: none; }
+.sg-army-side { display: flex; align-items: center; gap: 5px; padding-left: 4px; border-left: 3px solid #4a8de3; }
+.sg-army-side > small { min-width: 3.4em; color: #cdb98a; }
+.sg-army-side.theirs { border-left-color: #d5473d; }
+.sg-army-k { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.sg-army-k img { width: 15px; height: 15px; border-radius: 2px; }
+.sg-castle.hit .sg-cbar { animation: sg-hit .45s ease-in-out 2; }
+@keyframes sg-hit { 50% { box-shadow: 0 0 0 2px #ff5a3c, 0 0 10px #ff5a3c; } }
+.sg-notice.sg-alarm { --pc: #ff5a3c; pointer-events: auto; cursor: pointer; font: inherit; font-size: .78rem; font-weight: 700; padding: 4px 11px 4px 6px; }
+.sg-alarm span { color: #ff8a70; }
+@media (orientation: landscape) and (max-height: 600px) {
+  .sg-dock-head .sg-help-btn { width: 28px; height: 28px; }
+  .sg-army { left: 64px; bottom: 6px; font-size: .66rem; }
+}
+@media (orientation: portrait), (min-height: 601px) {
+  /* the build list: one per row, so the counters line fits */
+  .sg-dock.bar .sg-opts { grid-template-columns: 1fr; gap: 5px; }
+  .sg-dock.bar .sg-opt { min-height: 46px; padding: 3px 8px; }
+  .sg-dock.bar .sg-opt-ic { width: 34px; height: 34px; }
+  .sg-dock.bar .sg-group { margin: 8px 0 4px; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .sg-dock.bar .sg-opts { grid-auto-columns: 260px; }
+}

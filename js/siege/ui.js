@@ -266,7 +266,7 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
     const fill = el('i');
     const count = el('b', { className: 'sg-count', textContent: '0' });
     const wrap = el('div', { className: `sg-castle sg-castle-${side ? 'red' : 'blue'}` },
-      el('span', {}, civNames[side]), el('span', { className: 'sg-units', title: 'Soldiers on the map' }, '⚔ ', count),
+      el('span', {}, civNames[side]), el('span', { className: 'sg-units', title: 'Enemy soldiers killed' }, count, ' kills'),
       el('div', { className: 'sg-cbar' }, fill));
     return { wrap, fill, count };
   };
@@ -288,6 +288,8 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
   const ageBtn = el('button', { type: 'button', className: 'sg-age-btn', 'aria-label': 'Ages' },
     el('img', { src: '', alt: '' }), el('small', { className: 'sg-age-name' }), el('i', { className: 'sg-age-ring' }));
   const banner = el('div', { className: 'sg-banner', hidden: true });
+  // Who has what on the field: your soldiers by kind, then theirs
+  const army = el('div', { className: 'sg-army', 'aria-label': 'Soldiers on the field' });
   const notices = el('div', { className: 'sg-notices', 'aria-live': 'polite' });
   if (!assets.sprites) {   // never silently: say so if the in-game graphics didn't load
     banner.hidden = false; banner.textContent = 'In-game graphics didn\'t load: showing icons';
@@ -332,7 +334,7 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
         el('img', { className: 'sg-gold-ic', src: 'img/res/gold.webp', alt: 'Gold', width: 28, height: 28 }), goldNum, incomeTxt),
       clock, stopBtn, goBtn, pauseBtn, closeBtn,
       el('div', { className: 'sg-castles' }, castles[0].wrap, castles[1].wrap)),
-    el('div', { className: 'sg-field' }, canvas, followBtn, rotBtn, ageBtn, armoryBtn, blastBtn, callBtn, chatBtn, chatFeed, aimBar, placeBar, banner, notices),
+    el('div', { className: 'sg-field' }, canvas, army, followBtn, rotBtn, ageBtn, armoryBtn, blastBtn, callBtn, chatBtn, chatFeed, aimBar, placeBar, banner, notices),
     mini,
     dock,
     tipBox);
@@ -500,6 +502,14 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
   goBtn.addEventListener('click', () => { act('go'); navigator.vibrate?.(30); refresh(true); });
 
   function setMode(m) {
+    if (m.kind === 'build' && m.key && !m.at) {
+      // Picked from the build bar: start it on a free spot in your base (defences to the front), and look there
+      const fp = world.footprint(ME, m.key);
+      const front = m.key.startsWith('def:');
+      const z = world.zone(ME);
+      m = { ...m, at: world.spotFor(ME, fp.r, front) || [(z.x0 + z.x1) / 2, 0] };
+      if (!view.onScreen(m.at[0])) view.glideTo = m.at[0];
+    }
     pmode = m;
     chatBtn.classList.toggle('on', m.kind === 'chat');
     flagBtn.classList.toggle('on', m.kind === 'civ');
@@ -585,30 +595,46 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
 
   // Buttons that cost gold: enabled/disabled in place as gold changes, without rebuilding the dock.
   const priced = (btn, price, blocked) => { btn.dataset.price = String(price); btn.dataset.blocked = blocked ? '1' : ''; btn.disabled = blocked || world.sides[ME].gold < price; return btn; };
+  // "Strong vs. buildings, Infantry." from the game's help text, as "buildings, Infantry"
+  const strongVs = (help) => (String(help || '').match(/strong vs\. (.+?)\.(?= |$)/i)?.[1] || '').replace(/-line\b/g, '').replace(/- and /g, ' and ').replace(/\s+/g, ' ');
   const priceTag = (p) => el('span', { className: 'sg-price' }, goldImg(), el('b', { textContent: String(p) }));
   const closeRow = (title) => el('div', { className: 'sg-dock-head' }, el('b', { textContent: title }),
     el('button', { type: 'button', className: 'sg-x', textContent: '×', 'aria-label': 'Close', onclick: () => setMode({ kind: 'hint' }) }));
 
+  /** The resting panel: everything you can build, ready to pick; the how-to sits behind "?". */
   function hintView() {
     const s = world.sides[ME];
     const held = world.held(ME).length;
+    const n = world.buildings(ME).length;
     return [
-      el('div', { className: 'sg-dock-head' }, el('b', { textContent: 'Your base' }),
-        el('span', { className: 'sg-plots', textContent: `${world.buildings(ME).length} building${world.buildings(ME).length === 1 ? '' : 's'}` })),
+      el('div', { className: 'sg-dock-head' }, el('b', { textContent: 'Build' }),
+        el('span', { className: 'sg-plots', textContent: `${n} building${n === 1 ? '' : 's'}` }),
+        el('button', { type: 'button', className: 'sg-help-btn', textContent: '?', 'aria-label': 'How to play', onclick: () => setMode({ kind: 'help' }) })),
+      held ? el('p', { className: 'sg-note', textContent: s.stopAll ? 'Holding every unit (red hand).' : `${held} building${held > 1 ? 's' : ''} on hold.` }) : null,
+      ...buildView(null, null, true),
+    ];
+  }
+
+  function helpView() {
+    const s = world.sides[ME];
+    const held = world.held(ME).length;
+    return [
+      closeRow('How to play'),
       el('ul', { className: 'sg-hints' },
-        el('li', {}, el('b', { textContent: 'Tap your base' }), ' (the dashed area) to build, then drag it into place.'),
+        el('li', {}, el('b', { textContent: 'Pick a building' }), ' below (or tap your base, the dashed area, where you want it), then drag it into place.'),
         el('li', {}, el('b', { textContent: 'Tap a building' }), ' to upgrade it, pause it or sell it.'),
         el('li', {}, el('b', { textContent: 'Hold a building' }), ' to select all of that kind and upgrade or sell them together.'),
         el('li', {}, 'The ', el('b', { textContent: 'red hand' }), ' holds every unit; ', el('b', { textContent: 'GO' }), ' sends them all out.'),
         el('li', {}, el('b', { textContent: 'Tap your Wonder' }), ' to call to arms once a game, when the enemy is in your end.'),
         el('li', {}, 'The ', el('b', { textContent: 'anvil' }), ' opens the Armory for upgrades that reach your whole army.'),
-        el('li', {}, el('b', { textContent: 'Press and hold any button' }), ' to see what it does. Your ', el('b', { textContent: 'flag' }), ' shows your civ\'s strengths.')),
-      held ? el('p', { className: 'sg-note', textContent: s.stopAll ? 'Holding every unit (red hand).' : `${held} building${held > 1 ? 's' : ''} on hold.` }) : null,
+        el('li', {}, el('b', { textContent: 'Press and hold any button' }), ' to see what it does. Your ', el('b', { textContent: 'flag' }), ' shows your civ\'s strengths.'),
+        el('li', {}, el('b', { textContent: 'Siege' }), ' is slow to come out, and catapult stones and cannon balls hurt your own soldiers caught in the blast (half damage).'),
+        el('li', {}, 'The strip at the bottom counts the soldiers on the field by kind: yours, then theirs.')),
     ];
   }
 
   /** What you can build where you tapped; picking one puts its ghost there to drag into place. */
-  function buildView(at, chosen) {
+  function buildView(at, chosen, bar = false) {
     const s = world.sides[ME];
     const groups = new Map();
     for (const line of kit.lines) {
@@ -622,7 +648,7 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
         priceTag(price)), price, blocked);
       return btn;
     };
-    const out = [closeRow(chosen ? 'Drag it into place' : 'Build here')];
+    const out = bar ? [] : [closeRow(chosen ? 'Drag it into place' : 'Build here')];
     for (const [building, lines] of groups) {
       out.push(el('h4', { className: 'sg-group' }, el('img', { src: bldIcon(building), alt: '' }), BUILDING_NAMES[building] || 'Building'));
       out.push(el('div', { className: 'sg-opts' }, lines.map((line) => {
@@ -631,7 +657,8 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
         const needs = locked || (line.needs && !world.unlocked(ME, line) ? `Needs ${kit.techs.find((t) => t.id === line.needs)?.name || 'a tech'} (Armory)` : null);
         const steps = line.tiers.length > 1 ? `→ ${line.tiers.at(-1).name}` : 'no upgrades';
         const t0 = line.tiers[0];
-        const btn = option(line.key, t0.name, `1 per ${Math.round(t0.every / GAME_SPEED)}s · ${steps}`, unitIcon(t0.unitId, t0.picture), kit.linePrice(line, s.age, s.researched), p === null, needs);
+        const beats = strongVs(t0.help);
+        const btn = option(line.key, t0.name, `1 per ${Math.round(t0.every / GAME_SPEED)}s · ${beats ? `beats ${beats}` : steps}`, unitIcon(t0.unitId, t0.picture), kit.linePrice(line, s.age, s.researched), p === null, needs);
         if (locked) btn.classList.add('locked');
         return tip(btn, `${t0.name} (${BUILDING_NAMES[line.building] || 'building'})`, t0.help,
           statLine(kit.fighter(line.key, 0, s.researched, s.researchKey, s.age)),
@@ -1024,7 +1051,7 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
       return;
     }
     lastKey = key;
-    const views = { group: () => groupView(pmode.line), wonder: wonderView, build: () => buildView(pmode.at, pmode.key), building: () => buildingView(pmode.id), armory: armoryView, age: ageView, chat: chatView, civ: () => civView(pmode.who), hint: hintView };
+    const views = { group: () => groupView(pmode.line), wonder: wonderView, help: helpView, build: () => buildView(pmode.at, pmode.key), building: () => buildingView(pmode.id), armory: armoryView, age: ageView, chat: chatView, civ: () => civView(pmode.who), hint: hintView };
     const content = (views[pmode.kind] || hintView)();
     // Same panel: keep where it was scrolled to; another panel starts at its beginning
     const panel = [pmode.kind, pmode.at, pmode.id, pmode.who, pmode.line].join('|');
@@ -1032,9 +1059,66 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
     dock.dataset.panel = panel;
     const top = same ? dock.scrollTop : 0;
     const left = same ? dock.scrollLeft : 0;
+    dock.classList.toggle('bar', pmode.kind === 'hint' || pmode.kind === 'build');
     dock.replaceChildren(...[agingBar(), researchBar(), ...content].flat().filter(Boolean));
     dock.scrollTop = top;
     dock.scrollLeft = left;
+  }
+
+  // ---------- Soldiers on the field, by kind: yours, then theirs ----------
+  // (the building that trains a line is the first part of its key: 12 Barracks, 87 Archery Range...)
+  const KINDS = [[12, 'Infantry'], [87, 'Archers'], [101, 'Cavalry'], [49, 'Siege'], [0, 'Others (castle, monastery...)']];
+  let armyKey = '';
+  function drawArmy() {
+    const n = [KINDS.map(() => 0), KINDS.map(() => 0)];
+    for (const u of world.units) {
+      if (u.hp <= 0) continue;
+      const bld = Number(String(u.line).split('-')[0]);
+      const k = KINDS.findIndex(([id]) => id === bld);
+      n[u.side === myTeam ? 0 : 1][k < 0 ? KINDS.length - 1 : k] += 1;
+    }
+    const key = n.flat().join();
+    if (key === armyKey) return;
+    armyKey = key;
+    const total = (c) => c.reduce((a, b) => a + b, 0);
+    const side = (counts, cls, who) => el('span', { className: `sg-army-side ${cls}` }, el('small', { textContent: `${who} ${total(counts)}` }),
+      ...KINDS.map(([id, name], i) => (n[0][i] + n[1][i] ? el('span', { className: 'sg-army-k', title: name },
+        el('img', { src: bldIcon(id || 82), alt: name }), el('b', { textContent: String(counts[i]) })) : null)).filter(Boolean));
+    army.replaceChildren(side(n[0], 'mine', 'You'), side(n[1], 'theirs', 'Foe'));
+    army.hidden = !total(n[0]) && !total(n[1]);
+  }
+  tip(army, 'Soldiers on the field', 'Yours on top, theirs below, by kind: infantry, archers, cavalry, siege, and others (castle units and the like).', 'Build what beats what they have most of.');
+
+  // ---------- Under attack: your Wonder or buildings losing HP with the enemy at them ----------
+  const hpWas = new Map();
+  let alarmAt = -1e9;
+  let wonderFlash = 0;
+  function watchAttacks() {
+    const wc = world.teams[myTeam].castle;
+    const mine = [wc, ...world.buildings(ME)].filter((b) => b && b.hp > 0);
+    let hit = null;
+    for (const b of mine) {
+      const was = hpWas.get(b.id);
+      hpWas.set(b.id, b.hp);
+      if (was === undefined || b.hp >= was - 0.01) continue;
+      // (Wonders crumbling in overtime isn't an attack: only count it with an enemy soldier close by)
+      const near = world.units.some((u) => u.hp > 0 && u.side !== myTeam && Math.hypot(u.x - b.x, u.y - b.y) < b.r + 9);
+      if (!near) continue;
+      if (b === wc) wonderFlash = performance.now();
+      if (!hit || b === wc) hit = b;
+    }
+    castles[myTeam].wrap.classList.toggle('hit', performance.now() - wonderFlash < 900);
+    if (!hit) return;
+    view.ping(hit.x, hit.y);
+    const now = performance.now();
+    if (view.onScreen(hit.x) || now - alarmAt < 15000) return;
+    alarmAt = now;
+    const what = hit === wc ? 'Your Wonder' : `Your ${BUILDING_NAMES[hit.building] || 'building'}`;
+    const n = el('button', { type: 'button', className: 'sg-notice sg-alarm', onclick: () => { view.glideTo = hit.x; n.remove(); } },
+      el('span', { textContent: '⚠' }), `${what} is under attack · look`);
+    notices.append(n);
+    setTimeout(() => n.remove(), 4500);
+    navigator.vibrate?.([80, 60, 80]);
   }
 
   // ---------- Loop ----------
@@ -1122,8 +1206,10 @@ function openGame({ data, kits, assets, players, me, mode = 'solo', net = null, 
       for (const s of [0, 1]) {
         const c = world.teams[s].castle;
         if (c) castles[s].fill.style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
-        castles[s].count.textContent = String(world.alive[s]);
+        castles[s].count.textContent = String(world.kills?.[s] ?? 0);
       }
+      drawArmy();
+      watchAttacks();
       incomeTxt.classList.toggle('bonus', world.minesOf(ME) > 0);
       const left = world.sides[ME].blasts;
       blastBtn.disabled = left <= 0;

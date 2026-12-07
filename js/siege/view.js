@@ -72,6 +72,8 @@ export class SiegeView {
     this.trees = null;
     this.glideTo = null;
     this.cam.x = CASTLE_X[this.myTeam] + (this.myTeam === 0 ? 6 : -6);
+    this.homed = false;
+    this.pings = [];
     this.floaters = [];
     this.seen = world.events.length;
   }
@@ -305,6 +307,13 @@ export class SiegeView {
    */
   draw(alpha = 1, renderT = null) {
     if (!this.w || !this.vw) return;
+    if (!this.homed) {
+      // First look: your whole Wonder on screen, with as much of the base in front of it as fits
+      this.homed = true;
+      const half = this.vw / (2 * TILE * this.cam.zoom);
+      this.cam.x = CASTLE_X[this.myTeam] + (this.myTeam === 0 ? 1 : -1) * Math.min(6, Math.max(0, half - 4.5));
+      this.clampCam();
+    }
     this.autoCam();
     const { ctx, vw, vh } = this;
     const zoom = this.cam.zoom;
@@ -382,13 +391,16 @@ export class SiegeView {
     const active = Boolean(this.placing || this.buildAt);
     ctx.save();
     ctx.setLineDash([8, 8]);
-    ctx.lineWidth = active ? 2 : 1.5;
-    ctx.strokeStyle = active ? 'rgb(255 217 122 / .7)' : 'rgb(255 248 220 / .2)';
+    ctx.lineWidth = active ? 2.5 : 2;
+    ctx.strokeStyle = active ? 'rgb(255 217 122 / .8)' : 'rgb(255 248 220 / .5)';
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-    if (active) { ctx.fillStyle = 'rgb(255 217 122 / .05)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+    ctx.fillStyle = active ? 'rgb(255 217 122 / .07)' : 'rgb(255 248 220 / .035)';
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     ctx.restore();
     if (!this.w.buildings(this.me).length && !active) {
-      const [cx, cy] = this.toScreen((z.x0 + z.x1) / 2 + (this.myTeam === 0 ? 5 : -5), (z.y0 + z.y1) / 2 + (z.y1 - z.y0 > 12 ? 5 : 0));
+      const [zx, cy] = this.toScreen((z.x0 + z.x1) / 2 + (this.myTeam === 0 ? 5 : -5), (z.y0 + z.y1) / 2 + (z.y1 - z.y0 > 12 ? 5 : 0));
+      // (kept on screen, clear of the buttons down the sides)
+      const cx = Math.max(Math.max(x0, 0) + 110, Math.min(Math.min(x1, this.vw) - 110, zx));
       ctx.fillStyle = 'rgb(255 248 220 / .55)';
       ctx.font = `700 ${Math.round(12 + 6 * this.cam.zoom)}px "Merriweather", Georgia, serif`;
       ctx.textAlign = 'center';
@@ -861,6 +873,16 @@ export class SiegeView {
         ctx.fillText(label, ix + sz - 2, iy2 + 13 + 3 * zoom);
       }
     }
+    // Slow ones (siege, mostly): seconds to the next unit, in the badge's bottom-right corner
+    const left = trains && b.every ? Math.ceil(Math.max(0, b.timer) / GAME_SPEED) : 0;
+    if (b.owner === this.me && !b.waiting && b.every / GAME_SPEED >= 20 && left > 0) {
+      ctx.font = `700 ${Math.round(9 + 3 * zoom)}px system-ui, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgb(0 0 0 / .9)';
+      ctx.strokeText(`${left}s`, ix + sz - 2, iy2 + sz - 3);
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillText(`${left}s`, ix + sz - 2, iy2 + sz - 3);
+    }
     const top = iy2 - 12;
     // HP bar
     const bw = Math.max(40, sz + 6);
@@ -1164,6 +1186,8 @@ export class SiegeView {
       const e = ev[this.seen];
       if ((e.type === 'kill' || e.type === 'razed') && e.owner !== undefined && e.bounty) {
         this.floaters.push({ t: e.t, x: e.x, y: e.y, text: `+${e.bounty}`, who: this.names[e.owner] || `P${e.owner + 1}`, col: this.colours[e.owner], life: 2.4, lift: 50, dx: ((this.seen * 5) % 7 - 3) * 7, dy: ((this.seen * 3) % 4) * 9 });
+      } else if (e.type === 'friendly') {
+        this.floaters.push({ t: e.t, x: e.x, y: e.y, text: 'friendly fire', fill: '#ff8a3d', life: 2.2, lift: 40, small: true });
       } else if (e.type === 'pay' && e.gold > 0) {
         this.floaters.push({ t: e.t, x: e.x, y: e.y, text: `+${e.gold}`, life: 2.6, lift: e.mine ? 78 : 64, big: true });
       }
@@ -1184,8 +1208,8 @@ export class SiegeView {
       const x = sx + (f.dx || 0);
       ctx.globalAlpha = Math.min(1, 1.6 * (1 - age / f.life));
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgb(0 0 0 / .75)';
-      ctx.font = f.big ? goldBig : gold;
-      ctx.fillStyle = '#ffd34d';
+      ctx.font = f.big ? goldBig : f.small ? small : gold;
+      ctx.fillStyle = f.fill || '#ffd34d';
       ctx.strokeText(f.text, x, y);
       ctx.fillText(f.text, x, y);
       if (f.who) {
@@ -1198,6 +1222,12 @@ export class SiegeView {
     }
     ctx.globalAlpha = 1;
   }
+
+  /** A red ping on the minimap at a lane position (a few at once, each fading out). */
+  ping(x, y) { this.pings.push({ x, y, at: performance.now() }); }
+
+  /** Whether a lane position is on screen now. */
+  onScreen(x) { const [sx] = this.toScreen(x, 0); return sx > 20 && sx < this.vw - 20; }
 
   drawMini() {
     const { mctx: c, mw, mh } = this;
@@ -1231,6 +1261,14 @@ export class SiegeView {
       if (u.hp <= 0) continue;
       c.fillStyle = this.colours[u.owner] || (u.side === 0 ? '#9cc4ff' : '#ff9c8f');
       c.fillRect(sx(u.x) - 1, sy(u.y) - 1, 2.5, 2.5);
+    }
+    // Attack warnings: a red ring spreading out where you're being hit
+    const now = performance.now();
+    this.pings = this.pings.filter((p) => now - p.at < 1800);
+    for (const p of this.pings) {
+      const k = (now - p.at) / 1800;
+      c.strokeStyle = `rgb(255 80 50 / ${1 - k})`; c.lineWidth = 2;
+      c.beginPath(); c.arc(sx(p.x), sy(p.y), 4 + k * 14, 0, Math.PI * 2); c.stroke();
     }
     const half = this.vw / (2 * TILE * this.cam.zoom);
     c.strokeStyle = '#ffe9a8'; c.lineWidth = 1.5;

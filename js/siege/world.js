@@ -112,6 +112,7 @@ export class World {
     this.sbins = [];
     this.incomeAt = INCOME_EVERY;
     this.alive = [0, 0];       // living units per team
+    this.kills = [0, 0];       // enemy soldiers each team has killed (the Wonder's arrows included)
     this.territory = [false, false];   // (no longer used: kept for older snapshots)
     this.mines = MINES.spots.map(([x, lane], i) => ({ id: i, x, y: lane * MINES.y, lane, camp: null }));
     this.effects = [];         // explosions, for drawing: { t, x, y, side }
@@ -755,6 +756,7 @@ export class World {
     } else {
       s.stats.kills += 1;
       o.stats.lost += 1;
+      this.kills[side] += 1;
       const bounty = Math.max(1, Math.round(cost(target.f) * BOUNTY));
       s.gold += bounty; s.stats.earned += bounty;
       if (payee) this.events.push({ t: this.t, type: 'kill', side, owner: by.owner, x: target.x, y: target.y, bounty });

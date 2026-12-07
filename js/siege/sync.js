@@ -33,6 +33,7 @@ export function snapshot(w, since) {
     t: r2(w.t),
     winner: w.winner,
     alive: w.alive,
+    kills: w.kills,
     territory: w.territory,
     players: w.sides.map((s) => ({
       gold: Math.floor(s.gold), markets: s.markets, stopAll: s.stopAll, researched: [...s.researched],
@@ -63,6 +64,7 @@ export function applySnapshot(w, snap) {
   w.t = snap.t;
   w.winner = snap.winner;
   w.alive = snap.alive;
+  if (snap.kills) w.kills = snap.kills;
   w.territory = snap.territory;
   snap.players.forEach((p, i) => {
     const s = w.sides[i];
