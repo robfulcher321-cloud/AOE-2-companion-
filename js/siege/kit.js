@@ -31,7 +31,8 @@ export const DEFENCES = [
 // Everything a little dearer than before; siege dearer still, and slower to come out.
 const PRICE_UP = 1.15;
 const SIEGE_PRICE = 1.3;
-const SIEGE_TIME = 1.4;
+const SIEGE_TIME = 1.8;
+const SIEGE_MAX_EVERY = 120;   // (other lines top out at 90s)
 // Upgrading a building's unit (Militia → Man-at-Arms …): the first step costs 35% of the
 // building's price, each later step 10% more of it.
 const UPGRADE_FIRST = 0.35;
@@ -53,6 +54,7 @@ const MARKUP = { 42: 1.25, 4: 0.9 };   // Trebuchets: a bit dearer still; Archer
 const SET_PRICE = { 74: 170, 93: 140, 7: 150 };
 // How often a building sends out a unit: the unit's real training time (with civ bonuses), in game seconds.
 const TRAIN_SCALE = 1;
+const trainEvery = (secs, siege) => Math.max(6, Math.min(siege ? SIEGE_MAX_EVERY : 90, Math.round(secs * TRAIN_SCALE * (siege ? SIEGE_TIME : 1) * 10) / 10));
 // Ages: 1 Dark, 2 Feudal, 3 Castle, 4 Imperial. Everyone starts in the Dark Age.
 export const AGES = [
   null,
@@ -314,7 +316,7 @@ export function buildKit({ data, strings = {}, tree, civ }) {
     line.cost = linePrice(line, line.age);
     line.tiers.forEach((t, ti) => {
       const st = civStats(t.unitId, 4);
-      t.every = Math.max(6, Math.min(90, Math.round(st.trainTime * TRAIN_SCALE * (line.siege ? SIEGE_TIME : 1) * 10) / 10));
+      t.every = trainEvery(st.trainTime, line.siege);
       // Upgrades: a share of the building's own price that climbs gently with each step
       // (35%, 45%, 55%, 65% ...), so the last steps (Champion, Paladin, Elite unique units) stay affordable.
       t.upgrade = ti ? round5(line.cost * (UPGRADE_FIRST + UPGRADE_STEP * (ti - 1))) : 0;
@@ -365,7 +367,7 @@ export function buildKit({ data, strings = {}, tree, civ }) {
       }
       if (!uts.length) return line.tiers[tier].every;
       const st = civStats(line.tiers[tier].unitId, 4, uts);
-      const base = Math.max(6, Math.min(90, Math.round(st.trainTime * TRAIN_SCALE * (line.siege ? SIEGE_TIME : 1) * 10) / 10));
+      const base = trainEvery(st.trainTime, line.siege);
       return Math.max(4, Math.round(base * k * 10) / 10);
     },
     /** Gold-income unique techs researched: { mult, flat }. */

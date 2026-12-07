@@ -53,6 +53,7 @@ const SIEGE_TURN = 1.2;         // game seconds for siege with a minimum range t
 const WONDER_ARROWS = 4;
 const RALLY_AT = [0.5, 0.25];
 const BOUNTY = 0.02;            // a kill pays 2% of what the unit (or building) cost
+const FRIENDLY_FIRE = 0.5;      // your own soldiers in a catapult or cannon blast take half the hit
 const MOVING_HIT = 0.75;        // share of a shot's accuracy left against a walking soldier, without Ballistics
 const COMMIT_GAP = 2.5;         // tiles: this close to the building it's going for, a soldier won't turn away
 const BIN = 2;                 // tiles: units are bucketed along the lane for "who's near" lookups
@@ -735,7 +736,9 @@ export class World {
     }
     // Bounties (2% of what it cost) go to the player whose soldier, tower or explosion did it;
     // the Wonder's own arrows pay nobody.
-    const payee = by?.owner !== undefined ? this.sides[by.owner] : null;
+    // (a soldier killed by its own side's siege pays nobody and isn't anyone's kill)
+    const friendly = !target.kind && by && by.side === target.side;
+    const payee = by?.owner !== undefined && !friendly ? this.sides[by.owner] : null;
     const s = payee || { gold: 0, stats: { earned: 0, kills: 0 } };
     const o = this.sides[target.owner ?? this.teams[target.side].players[0]];
     if (target.kind === 'castle') {
@@ -746,6 +749,9 @@ export class World {
       const bounty = Math.max(1, Math.round((target.invested || 0) * BOUNTY));
       s.gold += bounty; s.stats.earned += bounty;
       this.events.push({ t: this.t, type: 'razed', side, owner: by?.owner, lost: target.owner, key: target.line, x: target.x, y: target.y, bounty });
+    } else if (friendly) {
+      o.stats.lost += 1;
+      this.events.push({ t: this.t, type: 'friendly', side, owner: by.owner, x: target.x, y: target.y });
     } else {
       s.stats.kills += 1;
       o.stats.lost += 1;
@@ -793,12 +799,17 @@ export class World {
     const hit = (v, k = 1) => { if (dodges(v)) return; this.damage(s.side, v, dmgTo(v) * k, s.by); this.afterHit(s.by, v); };
     // Extra stones with no attack of their own (a mangonel's scatter) are just for show.
     if (s.attacks && (s.attacks.length === 0 || s.attacks.size === 0)) { s.landed = null; return; }
-    // Catapult stones and cannon balls: everyone in the blast. (Enemies only, to keep the lane readable.)
+    // Catapult stones and cannon balls: everyone in the blast. Your own soldiers caught in it
+    // take part of the hit too (FRIENDLY_FIRE), as in the game; your buildings don't.
     if (p.blast > 0 && !s.castle) {
       let any = null;
+      const soldier = !s.by.kind;
       this.near(s.x1, p.blast + 1, (v) => {
-        if (v.side === s.side || v.hp <= 0) return;
+        if (v.hp <= 0 || v === s.by) return;
+        const own = v.side === s.side;
+        if (own && (!soldier || v.kind)) return;
         if (hyp(v.x - s.x1, v.y - s.y1) > p.blast + v.r) return;
+        if (own) { this.damage(s.side, v, dmgTo(v) * FRIENDLY_FIRE, s.by); return; }
         hit(v);
         any = any || v;
       });

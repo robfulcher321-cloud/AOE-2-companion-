@@ -341,3 +341,25 @@ console.log('AOSiege checks passed.');
   console.log('Jaguar Warrior (Wonder Wars) checks passed.');
 }
 
+
+// Siege: slower to come out, and a catapult's blast hurts its own soldiers too (half), with no bounty for them
+{
+  const br = await kitFor('Britons');
+  const mg = br.lines.find((l) => l.siege && l.tiers.some((t) => t.name === 'Mangonel'));
+  const ram = br.lines.find((l) => l.siege && l.tiers.some((t) => t.name === 'Battering Ram'));
+  assert.ok(mg.tiers[0].every >= 80 && ram.tiers[0].every >= 60, `siege trains slowly (Mangonel ${mg.tiers[0].every}s, Ram ${ram.tiers[0].every}s)`);
+  const w = new World([br, br], data, { seed: 3 });
+  const m = w.addUnit(0, mg.key, 0, br.fighter(mg.key, 0, new Set(), '', 4), 30, 0, 1);
+  const cl = br.lines.find((l) => l.key === '12-74');
+  const champ = br.fighter(cl.key, cl.tiers.length - 1, new Set(), '', 4);
+  const mine = w.addUnit(0, cl.key, cl.tiers.length - 1, champ, 37, 0.3, 1);
+  const foe = w.addUnit(1, cl.key, cl.tiers.length - 1, champ, 37, 0, 1);
+  w.bins = []; w.bins[15] = [m]; w.bins[18] = [mine, foe];   // (lane buckets are 2 tiles wide)
+  w.landShot({ side: m.side, by: m, target: foe, attacks: m.f.attacks, hit: true, castle: false, proj: null, x1: 37, y1: 0 });
+  const toFoe = champ.hp - foe.hp, toMine = champ.hp - mine.hp;
+  assert.ok(toFoe > 0 && Math.abs(toMine - toFoe / 2) < 0.01, `own soldier takes half (${toMine} vs ${toFoe})`);
+  mine.hp = 0.5;
+  w.landShot({ side: m.side, by: m, target: foe, attacks: m.f.attacks, hit: true, castle: false, proj: null, x1: 37, y1: 0 });
+  assert.ok(mine.hp <= 0 && w.sides[0].stats.kills === (foe.hp <= 0 ? 1 : 0) && w.events.some((e) => e.type === 'friendly'), 'a friendly kill counts for nobody');
+  console.log('Siege nerf checks passed.');
+}
